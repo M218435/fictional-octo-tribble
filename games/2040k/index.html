@@ -185,7 +185,14 @@
       <div class="go">进入 →</div>
     </a>
 
-<a class="card soon" href="#">
+<a class="card" href="voxpool/index.html">
+      <div class="tag">3D · 体素</div>
+      <h2>后室 Backrooms</h2>
+      <p>黄色墙纸、湿地毯、永远走不完的走廊——体素版的 Level 0，天花板灯管按真实光照算，墙面的纹路和霉斑是逐块长出来的。同一个引擎里还带泳池、天光水院、康奈尔盒等 8 个场景。点进去默认落在后室，想换场景在世界菜单里选。手机能玩，左手摇杆走、右手拖视角。</p>
+      <div class="go">进入 →</div>
+    </a>
+
+    <a class="card soon" href="#">
       <div class="tag">3D · 待建</div>
       <h2>卷帘窗的午后</h2>
       <p>一条被百叶窗切出光条的走廊，光会跟着时间挪。先留着位置。</p>
@@ -257,7 +264,8 @@
 (function(){
   var warm=function(u){ return fetch(u,{credentials:"same-origin",cache:"force-cache",priority:"low"}).catch(function(){}); };
   [[ 'a[href="poolcore.html"]', ["poolcore.html","poolcore.engine.js"] ],
-   [ 'a[href="ppubbg.html"]',   ["ppubbg.html"] ]].forEach(function(pair){
+   [ 'a[href="ppubbg.html"]',   ["ppubbg.html"] ],
+   [ 'a[href="voxpool/index.html"]', ["voxpool/index.html","voxpool/local.css","voxpool/assets/index-BdXHehx3.css","voxpool/assets/rolldown-runtime-4tVxZq34.js","voxpool/assets/ui-B0CmyMDC.js","voxpool/assets/index-DQ534Eto.js","voxpool/assets/maps-Ci_VSfN6.js","voxpool/assets/renderer-LxHrluTd.js","voxpool/assets/scene-shaders-MD4hdXSY.js"] ]].forEach(function(pair){
     var el=document.querySelector(pair[0]);
     if(!el) return;
     var hot=false;

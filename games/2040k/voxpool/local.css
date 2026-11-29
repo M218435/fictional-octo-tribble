@@ -1,0 +1,9 @@
+/* 本地化：去掉 B 站作者入口 / 关注引导 / 赞助名单，改由站点自托管 */
+.creator-identity,
+.creator-avatar,
+.creator-caption,
+.creator-video,
+.creator-cover,
+.about-contact,
+.about-sponsors,
+.about-footer{display:none !important;}
