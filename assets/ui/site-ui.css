@@ -887,3 +887,42 @@ html[data-rtsx-skin="ios"][data-rtsx-motion="off"]{ --ui-dur:.001s; }
   html[data-rtsx-skin="ios"] .rtab,
   html[data-rtsx-skin="ios"] .sw::after{ transition-duration:.001s; }
 }
+
+/* ============ 11. 性能浮层 ============ */
+.rhud{
+  position:fixed;z-index:1900;
+  top:calc(14px + env(safe-area-inset-top));
+  right:calc(14px + env(safe-area-inset-right));
+  display:flex;align-items:center;gap:6px;
+  padding:6px 11px;border-radius:99px;
+  background:rgba(22,20,17,.72);
+  -webkit-backdrop-filter:blur(18px) saturate(160%);
+  backdrop-filter:blur(18px) saturate(160%);
+  border:1px solid rgba(255,255,255,.12);
+  box-shadow:0 10px 26px -14px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.1);
+  color:#EFE9DE;
+  font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  font-variant-numeric:tabular-nums;
+  letter-spacing:.02em;
+  white-space:nowrap;
+  pointer-events:none;
+  user-select:none;
+  -webkit-user-select:none;
+}
+.rhud .k{
+  font-weight:500;font-size:9.5px;letter-spacing:.08em;text-transform:uppercase;
+  color:rgba(240,232,220,.52);
+}
+.rhud b{ font-weight:650; }
+.rhud .ok{ color:#5FD08A; }
+.rhud .mid{ color:#F2C14E; }
+.rhud .bad{ color:#F2724E; }
+
+/* 游戏视图有顶栏，浮层下移，别压住“关闭” */
+body:has(.game-modal.open) .rhud{ top:calc(58px + env(safe-area-inset-top)); }
+/* 独立页顶部有返回按钮，同样下移 */
+body.rpage .rhud{ top:calc(66px + env(safe-area-inset-top)); }
+@media (max-width:560px){
+  .rhud{ font-size:10px;gap:5px;padding:5px 9px; }
+  .rhud .k{ font-size:8.5px;letter-spacing:.06em; }
+}

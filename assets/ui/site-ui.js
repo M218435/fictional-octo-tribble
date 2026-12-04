@@ -42,7 +42,7 @@
   var KEY = "rtsx.ui.v1";
   var DEF = {
     theme: "auto", accent: "clay", radius: "std", fs: "std",
-    motion: "full", density: "std", ios: false,
+    motion: "full", density: "std", ios: false, hud: false,
     hotkeys: true, haptics: true, dock: true, fullbtn: true,
     lang: "zh"
   };
@@ -88,6 +88,7 @@
     h.setAttribute("data-rtsx-motion", P.motion === "full" ? "full" : P.motion);
     h.setAttribute("data-rtsx-density", P.density);
     h.setAttribute("data-rtsx-skin", P.ios ? "ios" : "classic");
+    syncHud();
     h.setAttribute("data-rtsx-can-theme", CAN_THEME ? "1" : "0");
     var a = ACCENTS[P.accent] || ACCENTS.clay;
     h.style.setProperty("--ui-accent", a.c);
@@ -495,6 +496,10 @@
     html += frow("grid", T("界面密度", "Density"),
       T("列表与设置项的间距", "Spacing in lists"),
       seg("density", [{ v: "std", t: T("标准", "Std") }, { v: "c", t: T("紧凑", "Compact") }], P.density));
+    html += frow("wave", T("性能浮层", "Performance overlay"),
+      T("右上角常驻 FPS、帧时间、主线程负载与延迟，全站与游戏内都生效；GPU/CPU 占用属于系统权限，网页读不到",
+        "FPS, frame time, main-thread load and latency, site-wide incl. games; GPU/CPU usage is OS-only"),
+      sw("hud", P.hud));
     if (!CAN_THEME) {
       html += '<div class="note">' + T("此页面本身是深色视觉，主题开关已停用；外观设置会在可切换主题的页面立即生效。", "This page is art-directed dark; theme switching is disabled here.") + "</div>";
     }
@@ -739,7 +744,98 @@
     setTimeout(function () { var c = setPanel.querySelector(".rclose"); if (c) c.focus(); }, 60);
   }
 
-  /* ---------- 8. 命令面板 ---------- */
+  /* ---------- 8. 性能浮层 ---------- */
+  var hudEl = null, hudRaf = 0, hudPing = 0, hudOn = false;
+  var hudFrames = 0, hudT0 = 0, hudLast = 0, hudBlock = 0, hudWin = 0;
+  var hudFps = 0, hudLoad = 0, hudLat = null;
+
+  function hudNode() {
+    if (hudEl && hudEl.parentNode) return hudEl;
+    hudEl = h("div", "rhud");
+    hudEl.setAttribute("aria-hidden", "true");
+    document.body.appendChild(hudEl);
+    return hudEl;
+  }
+  function hudPaint() {
+    if (!hudEl) return;
+    var fc = hudFps >= 55 ? "ok" : hudFps >= 30 ? "mid" : "bad";
+    var lc = hudLoad < 45 ? "ok" : hudLoad < 75 ? "mid" : "bad";
+    var pc = hudLat == null ? "" : hudLat < 90 ? "ok" : hudLat < 250 ? "mid" : "bad";
+    hudEl.innerHTML =
+      '<span class="k">FPS</span><b class="' + fc + '">' + (hudFps || "N/A") + "</b>" +
+      '<span class="k">帧</span><b>' + (hudFps ? (1000 / hudFps).toFixed(1) : "—") + " ms</b>" +
+      '<span class="k">负载</span><b class="' + lc + '">' + hudLoad + "%</b>" +
+      '<span class="k">延迟</span><b class="' + pc + '">' + (hudLat == null ? "—" : hudLat + " ms") + "</b>";
+  }
+  function hudFrame(t) {
+    if (!hudOn) return;
+    hudRaf = requestAnimationFrame(hudFrame);
+    if (!hudT0) { hudT0 = t; hudLast = t; hudFrames = 1; return; }
+    var dt = t - hudLast;
+    hudLast = t;
+    if (dt > 0) {
+      if (dt > 24) hudBlock += dt - 16.7;   // 超过约 1.5 帧的空档算主线程被占住
+      hudFrames++;
+    }
+    if (t - hudT0 >= 500) {
+      var span = t - hudT0;
+      hudFps = hudFrames ? Math.round(hudFrames * 1000 / span) : 0;
+      hudLoad = Math.min(100, Math.round(hudBlock / span * 100));
+      hudFrames = 0; hudBlock = 0; hudT0 = t; hudLast = t;
+      hudWin++;
+      hudPaint();
+    }
+  }
+  function hudPingOnce() {
+    var t0 = performance.now();
+    try {
+      fetch(href("assets/ui/site-ui.css") + "?rt=" + Date.now(), { method: "HEAD", cache: "no-store" })
+        .then(function () {
+          hudLat = Math.max(1, Math.round(performance.now() - t0));
+          hudPaint();
+        })
+        .catch(function () { hudLat = null; });
+    } catch (e) { hudLat = null; }
+  }
+  function syncHud() {
+    var on = !!P.hud;
+    if (on === hudOn) { if (on) hudPaint(); return; }
+    hudOn = on;
+    if (on) {
+      hudNode(); hudPaint();
+      hudT0 = 0; hudLast = 0; hudFrames = 0; hudBlock = 0; hudWin = 0;
+      if (hudRaf) cancelAnimationFrame(hudRaf);
+      hudRaf = requestAnimationFrame(hudFrame);
+      if (hudPing) clearInterval(hudPing);
+      hudPingOnce();
+      hudPing = setInterval(hudPingOnce, 5000);
+    } else {
+      if (hudRaf) cancelAnimationFrame(hudRaf);
+      hudRaf = 0;
+      if (hudPing) clearInterval(hudPing);
+      hudPing = 0;
+      if (hudEl && hudEl.parentNode) hudEl.parentNode.removeChild(hudEl);
+      hudEl = null;
+      hudFps = 0; hudLoad = 0; hudLat = null;
+    }
+  }
+  function toggleHud() {
+    P.hud = !P.hud;
+    commit(true);
+    toast(P.hud ? T("性能浮层已开启", "Overlay on") : T("性能浮层已关闭", "Overlay off"));
+  }
+  document.addEventListener("visibilitychange", function () {
+    if (!hudOn) return;
+    if (document.hidden) {
+      if (hudRaf) cancelAnimationFrame(hudRaf);
+      hudRaf = 0; hudT0 = 0; hudLast = 0;
+    } else if (!hudRaf) {
+      hudT0 = 0; hudLast = 0; hudFrames = 0; hudBlock = 0;
+      hudRaf = requestAnimationFrame(hudFrame);
+    }
+  });
+
+  /* ---------- 9. 命令面板 ---------- */
   function buildPal() {
     var el = h("div", "rpal rpanel");
     el.setAttribute("role", "dialog");
@@ -750,7 +846,7 @@
       '<input type="text" placeholder="' + T("搜索页面、作品或操作…", "Search pages, works, actions…") + '" aria-label="' + T("搜索", "Search") + '">' +
       '<span class="rk">ESC</span></div>' +
       '<div class="rlist"></div>' +
-      '<div class="rfoot2"><span>' + T("回车打开", "Enter to open") + "</span><span>" + T("共 ", "Total ") + (PAGES.length + 5) + T(" 项", " items") + "</span></div>";
+      '<div class="rfoot2"><span>' + T("回车打开", "Enter to open") + "</span><span>" + T("共 ", "Total ") + (PAGES.length + 6) + T(" 项", " items") + "</span></div>";
     var input = el.querySelector("input");
     var list = el.querySelector(".rlist");
     var cur = 0, results = [];
@@ -760,6 +856,7 @@
         { i: "settings", zh: "打开设置", en: "Open settings", dz: "外观、声音、数据", de: "Look, sound, data", act: function () { open("settings"); } },
         { i: "light", zh: "切换明暗", en: "Toggle theme", dz: "浅色 / 深色", de: "Light or dark", act: toggleTheme },
         { i: "orb", zh: "IOS 外观", en: "IOS look", dz: "玻璃材质 / 弹簧过渡", de: "Glass / spring", act: toggleIOS },
+        { i: "wave", zh: "性能浮层", en: "Performance overlay", dz: "FPS / 负载 / 延迟", de: "FPS / load / latency", act: toggleHud },
         { i: "monitor", zh: "全屏", en: "Fullscreen", dz: "切换浏览器全屏", de: "Toggle fullscreen", act: toggleFull },
         { i: "home", zh: "回到大厅", en: "Back to lobby", dz: "站点首页", de: "Site home", act: function () { location.href = href("index.html"); } }
       ];
