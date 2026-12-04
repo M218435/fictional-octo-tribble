@@ -42,7 +42,7 @@
   var KEY = "rtsx.ui.v1";
   var DEF = {
     theme: "auto", accent: "clay", radius: "std", fs: "std",
-    motion: "full", density: "std",
+    motion: "full", density: "std", ios: false,
     hotkeys: true, haptics: true, dock: true, fullbtn: true,
     lang: "zh"
   };
@@ -87,6 +87,7 @@
     h.setAttribute("data-rtsx-fs", P.fs);
     h.setAttribute("data-rtsx-motion", P.motion === "full" ? "full" : P.motion);
     h.setAttribute("data-rtsx-density", P.density);
+    h.setAttribute("data-rtsx-skin", P.ios ? "ios" : "classic");
     h.setAttribute("data-rtsx-can-theme", CAN_THEME ? "1" : "0");
     var a = ACCENTS[P.accent] || ACCENTS.clay;
     h.style.setProperty("--ui-accent", a.c);
@@ -267,6 +268,10 @@
     var now = document.documentElement.getAttribute("data-rtsx-theme") === "dark" ? "light" : "dark";
     P.theme = now; save(); apply(); syncDock();
     toast(now === "dark" ? T("已切换到深色", "Dark theme on") : T("已切换到浅色", "Light theme on"));
+  }
+  function toggleIOS() {
+    P.ios = !P.ios; commit(true);
+    toast(P.ios ? T("IOS 外观已开启", "IOS look on") : T("已回到经典外观", "Classic look restored"));
   }
   function toggleFull() {
     try {
@@ -468,6 +473,9 @@
     });
     dots += "</span>";
     var html = "";
+    html += frow("orb", "IOS",
+      T("一键换成 iOS 外观：玻璃材质、按下即反馈、弹簧式过渡", "One-tap iOS look: glass materials, instant press feedback, springy motion"),
+      '<button type="button" class="iosbtn" data-ios aria-pressed="' + (P.ios ? "true" : "false") + '">IOS</button>');
     if (CAN_THEME) {
       html += frow("light", T("主题", "Theme"),
         T("跟随系统时会自动切换", "Follows the system when set to auto"),
@@ -571,6 +579,12 @@
       return;
     }
     if (b.hasAttribute("data-sw")) { togglePref(b.getAttribute("data-sw")); return; }
+    if (b.hasAttribute("data-ios")) {
+      P.ios = !P.ios;
+      commit(true);
+      toast(P.ios ? T("IOS 外观已开启", "IOS look on") : T("已回到经典外观", "Classic look restored"));
+      return;
+    }
     if (b.hasAttribute("data-accent")) { P.accent = b.getAttribute("data-accent"); commit(true); return; }
     if (b.hasAttribute("data-try")) {
       try {
@@ -736,7 +750,7 @@
       '<input type="text" placeholder="' + T("搜索页面、作品或操作…", "Search pages, works, actions…") + '" aria-label="' + T("搜索", "Search") + '">' +
       '<span class="rk">ESC</span></div>' +
       '<div class="rlist"></div>' +
-      '<div class="rfoot2"><span>' + T("回车打开", "Enter to open") + "</span><span>" + T("共 ", "Total ") + (PAGES.length + 4) + T(" 项", " items") + "</span></div>";
+      '<div class="rfoot2"><span>' + T("回车打开", "Enter to open") + "</span><span>" + T("共 ", "Total ") + (PAGES.length + 5) + T(" 项", " items") + "</span></div>";
     var input = el.querySelector("input");
     var list = el.querySelector(".rlist");
     var cur = 0, results = [];
@@ -745,6 +759,7 @@
       return [
         { i: "settings", zh: "打开设置", en: "Open settings", dz: "外观、声音、数据", de: "Look, sound, data", act: function () { open("settings"); } },
         { i: "light", zh: "切换明暗", en: "Toggle theme", dz: "浅色 / 深色", de: "Light or dark", act: toggleTheme },
+        { i: "orb", zh: "IOS 外观", en: "IOS look", dz: "玻璃材质 / 弹簧过渡", de: "Glass / spring", act: toggleIOS },
         { i: "monitor", zh: "全屏", en: "Fullscreen", dz: "切换浏览器全屏", de: "Toggle fullscreen", act: toggleFull },
         { i: "home", zh: "回到大厅", en: "Back to lobby", dz: "站点首页", de: "Site home", act: function () { location.href = href("index.html"); } }
       ];
