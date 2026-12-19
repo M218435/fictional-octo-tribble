@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0e131a" />
+  <meta name="description" content="MyCraft — 浏览器内可玩的体素沙盒：程序化地形、洞穴、矿石、树木、挖放建造与第一人称物理。" />
+  <title>MyCraft · JS 版我的世界</title>
+  <link rel="icon" href="../../icon.png" />
+  <link rel="apple-touch-icon" href="../../icon.png" />
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #0e131a; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      color: #f5f5f5; user-select: none; -webkit-user-select: none; touch-action: none; }
+    #mc-canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+    #mc-veil { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center;
+      background: #0e131a; color: #cfd8c8; font-size: 13px; letter-spacing: .08em; }
+    #mc-veil .spin { width: 22px; height: 22px; border-radius: 50%; margin-right: 12px;
+      border: 2px solid rgba(169,215,139,.22); border-top-color: #a9d78b; animation: mcspin .9s linear infinite; }
+    @keyframes mcspin { to { transform: rotate(360deg); } }
+  </style>
+</head>
+<body>
+  <canvas id="mc-canvas"></canvas>
+  <div id="mc-veil"><div class="spin"></div>正在载入…</div>
+
+  <script src="./mc-math.js"></script>
+  <script src="./mc-rng.js"></script>
+  <script src="./mc-blocks.js"></script>
+  <script src="./mc-noise.js"></script>
+  <script src="./mc-textures.js"></script>
+  <script src="./mc-world.js"></script>
+  <script src="./mc-player.js"></script>
+  <script src="./mc-renderer.js"></script>
+  <script src="./mc-ui.js"></script>
+  <script src="./mc-main.js"></script>
+  <script>
+    // 启动失败兜底：把初始 veil 换成可读错误文案，避免黑屏。
+    function fail(msg) {
+      var v = document.getElementById("mc-veil");
+      if (!v) return;
+      v.innerHTML = '<div style="max-width:70vw;text-align:center;line-height:1.7;">' +
+        '<div style="font-size:16px;margin-bottom:6px;">无法启动 MyCraft</div>' +
+        '<div style="font-size:12.5px;color:#b9c4b6;">' + String(msg || "未知错误") + '</div></div>';
+    }
+    window.addEventListener("error", function (e) { fail(e.message || e.error); });
+    window.addEventListener("unhandledrejection", function (e) { fail(e.reason && e.reason.message || e.reason); });
+    window.addEventListener("load", function () {
+      var v = document.getElementById("mc-veil");
+      if (v) v.remove();
+    });
+  </script>
+</body>
+</html>

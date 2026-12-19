@@ -133,6 +133,7 @@
     { id: "2040k",  g: "entry", i: "monitor",  h: "games/2040k/index.html",     zh: "2040K 画质",    en: "2040K Visuals", dz: "池核 / PPUBBG / 漫游",   de: "Poolcore, FPS, walkthrough", tag: "3D" },
     { id: "text",   g: "entry", i: "games",    h: "TextGame/index.html",        zh: "67-3A大作",     en: "67 Blockbuster", dz: "第一人称 3D 大作",       de: "First-person 3D" },
     { id: "mc",     g: "entry", i: "grid",     h: "games/Minecaraft/index.html",zh: "我的世界 网页版", en: "Minecraft Web", dz: "PE 触屏 / 1.21.11 锁鼠标", de: "PE touch and 1.21.11", tag: "MC" },
+    { id: "mycraft",g: "entry", i: "cube",     h: "games/mycraft/index.html", zh: "MyCraft 沙盒",   en: "MyCraft Sandbox", dz: "浏览器体素沙盒 · 地形洞穴树木", de: "Browser voxel sandbox", tag: "MC" },
     { id: "icons",  g: "res",   i: "palette",  h: "icons.html",                 zh: "图标库",        en: "Icon library", dz: "58 个站点图标 · 本地精简集", de: "58 site icons", tag: "NEW" },
     { id: "sfx",    g: "res",   i: "wave",     h: "assets/sfx/index.html",      zh: "音效实验室",    en: "Sound lab",    dz: "离线音效试听与选择",      de: "Preview offline SFX" },
     { id: "flow",   g: "res",   i: "wand",     h: "assets/fourier-flow.html",   zh: "傅里叶曲线",    en: "Fourier flow", dz: "进度条组件参考",         de: "Progress component" },

@@ -33,3 +33,6 @@ _inject_probe.html
 
 # IDE
 .idea/
+
+# 本地 Python 原版源码（移植版在 games/mycraft/ 上线）
+/MyCraft/
