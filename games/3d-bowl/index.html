@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script src="../../assets/ui/boot-veil.js"></script>
+
+<meta charset="utf-8">
+<link rel="icon" type="image/png" href="../../icon.png">
+<link rel="apple-touch-icon" href="../../icon.png">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>3D 保龄球 · RTSX</title>
+<style>
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  html,body{margin:0;height:100%;overflow:hidden;background:#12100E;color:#F6F1E8;
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;}
+  #c{position:fixed;inset:0;width:100%;height:100%;display:block;background:#12100E;}
+  #hud{position:fixed;top:0;left:0;right:0;padding:calc(12px + env(safe-area-inset-top)) 14px 0;pointer-events:none;z-index:5;}
+  .top{display:flex;align-items:center;justify-content:space-between;gap:10px;}
+  .back{pointer-events:auto;color:rgba(246,241,232,.55);font-size:12px;text-decoration:none;
+    border:1px solid #2F2A24;border-radius:8px;padding:5px 10px;background:rgba(23,21,19,.6);}
+  .score{font-family:Georgia,"Songti SC",serif;font-size:12px;color:#E2916F;letter-spacing:.08em;text-align:right;}
+  .score b{font-size:24px;font-weight:600;display:inline-block;vertical-align:-4px;}
+  #tip{position:fixed;left:0;right:0;bottom:calc(16px + env(safe-area-inset-bottom));text-align:center;
+    font-size:12px;color:rgba(246,241,232,.44);pointer-events:none;z-index:5;}
+  #throw{position:fixed;right:calc(18px + env(safe-area-inset-right));bottom:calc(24px + env(safe-area-inset-bottom));
+    width:76px;height:76px;border-radius:50%;border:1px solid rgba(255,255,255,.3);background:rgba(217,119,87,.85);
+    color:#fff;font:700 15px system-ui,sans-serif;pointer-events:auto;z-index:6;}
+  #throw:active{background:#C4603F;}
+  #throw:disabled{opacity:.35;}
+  #over{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(86vw,340px);
+    background:rgba(35,31,25,.95);border:1px solid #3A332B;border-radius:16px;padding:22px 20px 18px;text-align:center;z-index:9;}
+  #over h2{margin:0 0 8px;font-family:Georgia,"Songti SC",serif;font-size:21px;font-weight:600;}
+  #over p{margin:0 0 16px;font-size:12.5px;line-height:1.7;color:rgba(246,241,232,.62);}
+  #over button{border:0;border-radius:10px;padding:10px 22px;background:#E2916F;color:#241812;
+    font:600 13px system-ui,-apple-system,sans-serif;cursor:pointer;}
+  .hide{display:none;}
+</style>
+</head>
+<body>
+<div id="rtsx-boot" aria-hidden="true"><div class="rtsx-spin"></div><b id="rtsx-boot-t">载入中…</b></div>
+<style>
+#rtsx-boot{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px;background:#0b0b0c;color:#8C8679;font:12.5px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif;letter-spacing:.08em;opacity:0;animation:rtsxveil .2s .6s ease forwards;pointer-events:none}
+#rtsx-boot b{font-weight:400}
+#rtsx-boot .rtsx-spin{width:22px;height:22px;border-radius:50%;border:2px solid rgba(226,145,111,.22);border-top-color:#E2916F;animation:rtsxspin .9s linear infinite}
+@keyframes rtsxspin{to{transform:rotate(360deg)}}
+@keyframes rtsxveil{to{opacity:1}}
+</style>
+
+<canvas id="c"></canvas>
+<div id="hud"><div class="top"><a class="back" href="javascript:void(0)" id="back">← 返回大厅</a><div class="score"><b id="score">0</b> / 10 <span id="frameTxt">第 1 投</span></div></div></div>
+<div id="tip">拖动左右瞄准 · 点击「投」或按空格把球滚出</div>
+<button id="throw" type="button">投</button>
+<div id="over" class="hide"><h2 id="ovTitle">一局结束</h2><p id="ovTxt"></p><button id="again" type="button">再来一局</button></div>
+
+<script type="module">
+import * as THREE from "../../assets/lib/three.module.js";
+
+const cv = document.getElementById("c");
+const scoreEl = document.getElementById("score");
+const frameTxt = document.getElementById("frameTxt");
+const tipEl = document.getElementById("tip");
+const throwBtn = document.getElementById("throw");
+const overEl = document.getElementById("over");
+const ovTitle = document.getElementById("ovTitle");
+const ovTxt = document.getElementById("ovTxt");
+const backEl = document.getElementById("back");
+
+/* ---------- 渲染器 / 场景 / 灯光 ---------- */
+const renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true, alpha: false });
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x1a1713);
+scene.fog = new THREE.Fog(0x1a1713, 22, 46);
+
+const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 80);
+camera.position.set(0, 4.4, 8.2);
+camera.lookAt(0, 1.0, -8);
+
+const hemi = new THREE.HemisphereLight(0xcfd8e6, 0x3a2a1c, 0.85);
+scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xfff1dd, 2.1);
+sun.position.set(6, 12, 5);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+sun.shadow.camera.left = -12; sun.shadow.camera.right = 12;
+sun.shadow.camera.top = 12; sun.shadow.camera.bottom = -12;
+sun.shadow.camera.near = 1; sun.shadow.camera.far = 34;
+sun.shadow.bias = -0.0004;
+scene.add(sun);
+const fill = new THREE.DirectionalLight(0x8fb4ff, 0.35);
+fill.position.set(-6, 5, -4);
+scene.add(fill);
+
+/* ---------- 程序化木纹 ---------- */
+function woodTexture(base, line) {
+  const c = document.createElement("canvas"); c.width = 256; c.height = 256;
+  const g = c.getContext("2d");
+  g.fillStyle = base; g.fillRect(0, 0, 256, 256);
+  g.strokeStyle = line; g.globalAlpha = 0.5;
+  for (let i = 0; i < 26; i++) {
+    g.beginPath();
+    const y = Math.random() * 256;
+    g.moveTo(0, y);
+    for (let x = 0; x <= 256; x += 16) g.lineTo(x, y + Math.sin(x * 0.05 + i) * 3);
+    g.stroke();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(2, 6);
+  return t;
+}
+
+/* ---------- 球道与挡板 ---------- */
+const laneMat = new THREE.MeshStandardMaterial({ map: woodTexture("#7a4f2e", "#5a371f"), roughness: 0.62, metalness: 0.05 });
+const lane = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.2, 24), laneMat);
+lane.position.set(0, -0.1, -7);
+lane.receiveShadow = true;
+scene.add(lane);
+
+const wallMat = new THREE.MeshStandardMaterial({ color: 0x3d2c1e, roughness: 0.85 });
+[-2.45, 2.45].forEach(x => {
+  const w = new THREE.Mesh(new THREE.BoxGeometry(0.3, 1.1, 24), wallMat);
+  w.position.set(x, 0.55, -7); w.castShadow = true; w.receiveShadow = true;
+  scene.add(w);
+});
+// 助走道地毯
+const apron = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.06, 3.4),
+  new THREE.MeshStandardMaterial({ color: 0x5b3a26, roughness: 0.95 }));
+apron.position.set(0, 0.03, 4.6); apron.receiveShadow = true;
+scene.add(apron);
+
+/* ---------- 瓶柱 ---------- */
+const BOTTLE_R = 0.15;
+function makePin() {
+  const grp = new THREE.Group();
+  const white = new THREE.MeshStandardMaterial({ color: 0xf2eee6, roughness: 0.45 });
+  const red = new THREE.MeshStandardMaterial({ color: 0xc23a2e, roughness: 0.5 });
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.135, 0.6, 14), white);
+  body.position.y = 0.3; body.castShadow = true;
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.105, 0.16, 14), white);
+  neck.position.y = 0.68; neck.castShadow = true;
+  const cap = new THREE.Mesh(new THREE.SphereGeometry(0.06, 12, 10), white);
+  cap.position.y = 0.78; cap.castShadow = true;
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.118, 0.128, 0.12, 14), red);
+  band.position.y = 0.42;
+  grp.add(body, neck, cap, band);
+  return grp;
+}
+
+// 4-3-2-1 三角排列
+const PINS = [];
+function layoutPins() {
+  const rows = [
+    { z: -13.6, xs: [-2.25, -0.75, 0.75, 2.25] },
+    { z: -12.1, xs: [-1.5, 0, 1.5] },
+    { z: -10.6, xs: [-0.75, 0.75] },
+    { z: -9.1, xs: [0] }
+  ];
+  rows.forEach(r => r.xs.forEach(x => {
+    const g = makePin();
+    g.position.set(x, 0, r.z);
+    scene.add(g);
+    PINS.push({ mesh: g, x, z: r.z, vx: 0, vz: 0, state: "up", angle: 0, dir: new THREE.Vector2(0, 1) });
+  }));
+}
+layoutPins();
+
+/* ---------- 球 ---------- */
+const ballMat = new THREE.MeshStandardMaterial({ color: 0x2b4d8f, roughness: 0.28, metalness: 0.25 });
+const ball = new THREE.Mesh(new THREE.SphereGeometry(0.34, 24, 18), ballMat);
+ball.castShadow = true;
+scene.add(ball);
+
+/* ---------- 状态 ---------- */
+const BALL_R = 0.34;
+let state = "aim";            // aim | roll | settle | over
+let aimX = 0;
+let ballVel = new THREE.Vector2(0, 0);
+let frame = 1;
+let score = 0;
+let downThisFrame = 0;
+let firstFrameDown = 0;
+let trail = [];
+
+function resetPins() {
+  PINS.forEach(p => {
+    p.state = "up"; p.vx = 0; p.vz = 0; p.angle = 0;
+    p.mesh.visible = true;
+    p.mesh.position.set(p.x, 0, p.z);
+    p.mesh.rotation.set(0, 0, 0);
+  });
+}
+
+function resetBall() {
+  ball.position.set(aimX, BALL_R, 3.6);
+  ballVel.set(0, 0);
+  trail = [];
+}
+
+function resetGame() {
+  frame = 1; score = 0; downThisFrame = 0; firstFrameDown = 0;
+  resetPins(); resetBall();
+  state = "aim";
+  scoreEl.textContent = "0";
+  frameTxt.textContent = "第 1 投";
+  overEl.classList.add("hide");
+  throwBtn.disabled = false;
+}
+
+function throwBall() {
+  if (state !== "aim") return;
+  state = "roll";
+  throwBtn.disabled = true;
+  const power = 11.5;
+  ballVel.set(aimX * 2.4, -power);
+  tipEl.textContent = "球滚出了…";
+}
+
+function knockPin(p, dirX, dirZ, force) {
+  if (p.state !== "up") return;
+  p.state = "fall";
+  p.dir.set(dirX, dirZ).normalize();
+  p.vx = p.dir.x * force;
+  p.vz = p.dir.y * force;
+  p.angle = 0;
+}
+
+/* ---------- 物理 ---------- */
+function stepPhysics(dt) {
+  if (state === "roll") {
+    ball.position.x += ballVel.x * dt;
+    ball.position.z += ballVel.y * dt;
+    // 两侧挡板反弹
+    if (ball.position.x < -2.1) { ball.position.x = -2.1; ballVel.x = Math.abs(ballVel.x) * 0.7; }
+    if (ball.position.x > 2.1) { ball.position.x = 2.1; ballVel.x = -Math.abs(ballVel.x) * 0.7; }
+    ballVel.multiplyScalar(1 - 0.35 * dt);
+
+    // 球碰瓶
+    PINS.forEach(p => {
+      if (p.state !== "up") return;
+      const dx = p.x - ball.position.x, dz = p.z - ball.position.z;
+      const d = Math.hypot(dx, dz);
+      if (d < BALL_R + BOTTLE_R) {
+        const f = Math.max(2.2, Math.hypot(ballVel.x, ballVel.y) * 0.35);
+        knockPin(p, dx, dz, f);
+      }
+    });
+
+    // 瓶移动 + 连锁
+    PINS.forEach(p => {
+      if (p.state === "fall") {
+        p.x += p.vx * dt; p.z += p.vz * dt;
+        p.vx *= 1 - 1.6 * dt; p.vz *= 1 - 1.6 * dt;
+        p.angle = Math.min(Math.PI / 2, p.angle + 3.2 * dt);
+        // 推相邻 upright 瓶
+        PINS.forEach(q => {
+          if (q.state !== "up") return;
+          const ddx = q.x - p.x, ddz = q.z - p.z;
+          if (Math.hypot(ddx, ddz) < 0.34) knockPin(q, ddx, ddz, 1.6);
+        });
+      }
+    });
+
+    // 出球道或接近停球
+    const spd = Math.hypot(ballVel.x, ballVel.y);
+    if (ball.position.z < -17 || spd < 0.6) {
+      state = "settle";
+      settleTimer = 0;
+    }
+  }
+
+  // 瓶倒下动画姿态
+  PINS.forEach(p => {
+    p.mesh.position.set(p.x, 0, p.z);
+    if (p.state === "fall") {
+      // 绕接触点朝倒地方向平躺
+      p.mesh.rotation.z = p.dir.x * p.angle;
+      p.mesh.rotation.x = -p.dir.y * p.angle;
+      if (p.angle >= Math.PI / 2) { p.state = "down"; }
+    } else if (p.state === "down") {
+      p.mesh.rotation.set(0, 0, 0);
+      p.mesh.position.y = 0.12;
+    }
+  });
+}
+
+let settleTimer = 0;
+function settleFrame(dt) {
+  settleTimer += dt;
+  if (settleTimer < 0.9) return;
+  const down = PINS.filter(p => p.state === "down" || p.state === "fall").length;
+  if (frame === 1) {
+    firstFrameDown = down;
+    score = down;
+    frame = 2;
+    // 第一投已倒的瓶从场上移除；未倒的留在当前位置，准备第二投
+    PINS.forEach(p => {
+      if (p.state === "fall" || p.state === "down") { p.state = "gone"; p.mesh.visible = false; }
+    });
+    resetBall();
+    state = "aim";
+    scoreEl.textContent = String(score);
+    frameTxt.textContent = "第 2 投";
+    throwBtn.disabled = false;
+  } else {
+    score = firstFrameDown + down;
+    finish();
+  }
+}
+
+function finish() {
+  state = "over";
+  throwBtn.disabled = true;
+  const perfect = score >= 10;
+  ovTitle.textContent = perfect ? "全中！" : "一局结束";
+  ovTxt.textContent = "本局撞倒 " + score + " 个瓶" + (perfect ? "，漂亮的全垒！" : "，再来一局冲击全中吧。");
+  overEl.classList.remove("hide");
+}
+
+/* ---------- 输入 ---------- */
+function nudgeAim(dx) {
+  aimX = Math.max(-1.7, Math.min(1.7, aimX + dx));
+}
+backEl.addEventListener("click", () => {
+  if (window.parent !== window) window.parent.postMessage("rtsx-close", "*");
+  else location.href = "../index.html";
+});
+throwBtn.addEventListener("click", throwBall);
+document.addEventListener("keydown", e => {
+  const k = e.key.toLowerCase();
+  if (k === "arrowleft" || k === "a") nudgeAim(-0.18);
+  else if (k === "arrowright" || k === "d") nudgeAim(0.18);
+  else if (k === " " || k === "enter") { e.preventDefault(); throwBall(); }
+});
+
+let drag = null;
+cv.addEventListener("pointerdown", e => {
+  drag = { x: e.clientX, aim: aimX };
+  cv.setPointerCapture(e.pointerId);
+});
+cv.addEventListener("pointermove", e => {
+  if (!drag || state !== "aim") return;
+  aimX = Math.max(-1.7, Math.min(1.7, drag.aim + (e.clientX - drag.x) * 0.008));
+});
+cv.addEventListener("pointerup", () => { drag = null; });
+
+document.getElementById("again").addEventListener("click", resetGame);
+
+/* ---------- 相机跟随 ---------- */
+function updateCamera(dt) {
+  let tx, tz, ey;
+  if (state === "roll" || state === "settle") {
+    tx = ball.position.x; tz = ball.position.z; ey = 2.6;
+  } else {
+    tx = aimX; tz = -8; ey = 4.4;
+  }
+  camera.position.x += (tx - camera.position.x) * Math.min(1, dt * 4);
+  camera.position.y += (ey - camera.position.y) * Math.min(1, dt * 4);
+  camera.position.z += ((state === "roll" || state === "settle" ? ball.position.z + 4.5 : 8.2) - camera.position.z) * Math.min(1, dt * 4);
+  camera.lookAt(camera.position.x, 1.0, tz - 2);
+}
+
+/* ---------- 主循环 ---------- */
+function resize() {
+  const w = cv.clientWidth, h = cv.clientHeight;
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+window.addEventListener("resize", resize);
+resize();
+
+resetGame();
+let last = performance.now();
+function frameLoop(now) {
+  requestAnimationFrame(frameLoop);
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (state === "roll") stepPhysics(dt);
+  else if (state === "settle") settleFrame(dt);
+  if (state === "aim") resetBall();
+  updateCamera(dt);
+  renderer.render(scene, camera);
+  scoreEl.textContent = String(score);
+}
+requestAnimationFrame(frameLoop);
+
+window.__ok = true;
+window.__S = () => ({ state, score, frame, downThisFrame });
+</script>
+</body>
+</html>

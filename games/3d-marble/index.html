@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script src="../../assets/ui/boot-veil.js"></script>
+
+<meta charset="utf-8">
+<link rel="icon" type="image/png" href="../../icon.png">
+<link rel="apple-touch-icon" href="../../icon.png">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>3D 滚球迷宫 · RTSX</title>
+<style>
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  html,body{margin:0;height:100%;overflow:hidden;background:#101214;color:#F6F1E8;
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;}
+  #c{position:fixed;inset:0;width:100%;height:100%;display:block;background:#101214;}
+  #hud{position:fixed;top:0;left:0;right:0;padding:calc(12px + env(safe-area-inset-top)) 14px 0;pointer-events:none;z-index:5;}
+  .top{display:flex;align-items:center;justify-content:space-between;gap:10px;}
+  .back{pointer-events:auto;color:rgba(246,241,232,.55);font-size:12px;text-decoration:none;
+    border:1px solid #2F2A24;border-radius:8px;padding:5px 10px;background:rgba(23,21,19,.6);}
+  .score{font-family:Georgia,"Songti SC",serif;font-size:12px;color:#7fc9a6;letter-spacing:.08em;text-align:right;}
+  .score b{font-size:24px;font-weight:600;display:inline-block;vertical-align:-4px;}
+  #tip{position:fixed;left:0;right:0;bottom:calc(16px + env(safe-area-inset-bottom));text-align:center;
+    font-size:12px;color:rgba(246,241,232,.44);pointer-events:none;z-index:5;}
+  #over{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(86vw,340px);
+    background:rgba(28,32,30,.95);border:1px solid #35403A;border-radius:16px;padding:22px 20px 18px;text-align:center;z-index:9;}
+  #over h2{margin:0 0 8px;font-family:Georgia,"Songti SC",serif;font-size:21px;font-weight:600;}
+  #over p{margin:0 0 16px;font-size:12.5px;line-height:1.7;color:rgba(246,241,232,.62);}
+  #over button{border:0;border-radius:10px;padding:10px 22px;background:#7fc9a6;color:#14241B;
+    font:600 13px system-ui,-apple-system,sans-serif;cursor:pointer;}
+  .hide{display:none;}
+</style>
+</head>
+<body>
+<div id="rtsx-boot" aria-hidden="true"><div class="rtsx-spin"></div><b id="rtsx-boot-t">载入中…</b></div>
+<style>
+#rtsx-boot{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px;background:#0b0b0c;color:#8C8679;font:12.5px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif;letter-spacing:.08em;opacity:0;animation:rtsxveil .2s .6s ease forwards;pointer-events:none}
+#rtsx-boot b{font-weight:400}
+#rtsx-boot .rtsx-spin{width:22px;height:22px;border-radius:50%;border:2px solid rgba(127,201,166,.22);border-top-color:#7fc9a6;animation:rtsxspin .9s linear infinite}
+@keyframes rtsxspin{to{transform:rotate(360deg)}}
+@keyframes rtsxveil{to{opacity:1}}
+</style>
+
+<canvas id="c"></canvas>
+<div id="hud"><div class="top"><a class="back" href="javascript:void(0)" id="back">← 返回大厅</a><div class="score"><b id="level">1</b> / 3 <span id="stateTxt">关</span></div></div></div>
+<div id="tip">鼠标 / 拖动 / 方向键倾斜台面 · 把球滚进发光终点 · 避开黑坑</div>
+<div id="over" class="hide"><h2 id="ovTitle">过关</h2><p id="ovTxt"></p><button id="again" type="button">再来一次</button></div>
+
+<script type="module">
+import * as THREE from "../../assets/lib/three.module.js";
+
+const cv = document.getElementById("c");
+const levelEl = document.getElementById("level");
+const stateTxt = document.getElementById("stateTxt");
+const overEl = document.getElementById("over");
+const ovTitle = document.getElementById("ovTitle");
+const ovTxt = document.getElementById("ovTxt");
+const backEl = document.getElementById("back");
+
+/* ---------- 渲染器 / 场景 ---------- */
+const renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true, alpha: false });
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x101214);
+scene.fog = new THREE.Fog(0x101214, 18, 40);
+
+const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 60);
+camera.position.set(0, 11, 8.5);
+camera.lookAt(0, 0, 0);
+
+scene.add(new THREE.HemisphereLight(0xbcd0e0, 0x2a241c, 0.8));
+const sun = new THREE.DirectionalLight(0xfff0dc, 2.2);
+sun.position.set(6, 12, 4);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+sun.shadow.camera.left = -9; sun.shadow.camera.right = 9;
+sun.shadow.camera.top = 9; sun.shadow.camera.bottom = -9;
+sun.shadow.camera.near = 1; sun.shadow.camera.far = 30;
+sun.shadow.bias = -0.0004;
+scene.add(sun);
+
+/* ---------- 台面 ---------- */
+const SIZE = 10;
+const table = new THREE.Mesh(
+  new THREE.BoxGeometry(SIZE, 0.4, SIZE),
+  new THREE.MeshStandardMaterial({ color: 0x6b4a2e, roughness: 0.7, metalness: 0.05 })
+);
+table.position.y = -0.2;
+table.receiveShadow = true;
+scene.add(table);
+
+// 边界挡板
+const wallMat = new THREE.MeshStandardMaterial({ color: 0x3a2a1c, roughness: 0.85 });
+[-SIZE / 2, SIZE / 2].forEach(z => {
+  const w = new THREE.Mesh(new THREE.BoxGeometry(SIZE + 0.3, 0.7, 0.25), wallMat);
+  w.position.set(0, 0.35, z); w.castShadow = true; w.receiveShadow = true; scene.add(w);
+});
+[-SIZE / 2, SIZE / 2].forEach(x => {
+  const w = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.7, SIZE + 0.3), wallMat);
+  w.position.set(x, 0.35, 0); w.castShadow = true; w.receiveShadow = true; scene.add(w);
+});
+
+/* ---------- 坑洞 / 终点 / 球（每关重建） ---------- */
+const pitGroup = new THREE.Group();
+scene.add(pitGroup);
+let pits = [];
+let target = null;
+const targetMat = new THREE.MeshStandardMaterial({
+  color: 0x46e0a0, emissive: 0x20b878, emissiveIntensity: 0.8, roughness: 0.35
+});
+
+const ball = new THREE.Mesh(
+  new THREE.SphereGeometry(0.22, 24, 18),
+  new THREE.MeshStandardMaterial({ color: 0xd8d2c4, metalness: 0.85, roughness: 0.18 })
+);
+ball.castShadow = true;
+scene.add(ball);
+
+const PIT_R = 0.3;
+const BALL_R = 0.22;
+const LEVELS = [ { pits: 4 }, { pits: 7 }, { pits: 10 } ];
+
+let level = 0;
+let ballPos = new THREE.Vector2(0, 0);
+let ballVel = new THREE.Vector2(0, 0);
+let tilt = new THREE.Vector2(0, 0);     // 当前倾斜
+let tiltTarget = new THREE.Vector2(0, 0);
+let state = "play";                      // play | fall | win | done
+let drop = 0, failTimer = 0;
+
+function buildLevel(n) {
+  pitGroup.clear();
+  pits = [];
+  const cfg = LEVELS[n];
+  const start = { x: -SIZE / 2 + 1, z: SIZE / 2 - 1 };
+  const end = { x: SIZE / 2 - 1, z: -SIZE / 2 + 1 };
+
+  const spots = [];
+  let guard = 0;
+  while (spots.length < cfg.pits && guard < 300) {
+    guard++;
+    const x = (Math.random() - 0.5) * (SIZE - 2.4);
+    const z = (Math.random() - 0.5) * (SIZE - 2.4);
+    if (Math.hypot(x - start.x, z - start.z) < 1.6) continue;
+    if (Math.hypot(x - end.x, z - end.z) < 1.6) continue;
+    if (spots.some(s => Math.hypot(s.x - x, s.z - z) < 1.3)) continue;
+    spots.push({ x, z });
+  }
+  spots.forEach(s => {
+    const pit = new THREE.Mesh(
+      new THREE.CylinderGeometry(PIT_R, PIT_R * 0.7, 0.5, 18),
+      new THREE.MeshStandardMaterial({ color: 0x050607, roughness: 1 })
+    );
+    pit.position.set(s.x, -0.24, s.z);
+    pitGroup.add(pit);
+    pits.push({ x: s.x, z: s.z });
+  });
+
+  if (target) pitGroup.remove(target);
+  target = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.06, 24), targetMat);
+  target.position.set(end.x, 0.03, end.z);
+  pitGroup.add(target);
+
+  ballPos.set(start.x, start.z);
+  ballVel.set(0, 0);
+  tilt.set(0, 0); tiltTarget.set(0, 0);
+  drop = 0;
+}
+
+function resetLevel() { buildLevel(level); state = "play"; failTimer = 0; overEl.classList.add("hide"); }
+
+function showFail() {
+  state = "done";
+  ovTitle.textContent = "掉进坑里";
+  ovTxt.textContent = "第 " + (level + 1) + " 关，稳住节奏再试一次。";
+  overEl.classList.remove("hide");
+}
+
+function nextLevel() {
+  level++;
+  if (level >= LEVELS.length) { finishAll(); return; }
+  buildLevel(level);
+  state = "play";
+  levelEl.textContent = String(level + 1);
+  stateTxt.textContent = "关";
+  overEl.classList.add("hide");
+}
+
+function finishAll() {
+  state = "done";
+  ovTitle.textContent = "全部通关！";
+  ovTxt.textContent = "三颗球都稳稳送到了终点，干得漂亮。";
+  overEl.classList.remove("hide");
+}
+
+/* ---------- 输入 ---------- */
+const keys = {};
+document.addEventListener("keydown", e => {
+  keys[e.key.toLowerCase()] = true;
+  if (e.key.indexOf("arrow") === 0) e.preventDefault();
+});
+document.addEventListener("keyup", e => { keys[e.key.toLowerCase()] = false; });
+
+let drag = null;
+cv.addEventListener("pointerdown", e => { drag = { x: e.clientX, y: e.clientY }; cv.setPointerCapture(e.pointerId); });
+cv.addEventListener("pointermove", e => {
+  if (!drag) return;
+  tiltTarget.x = Math.max(-1, Math.min(1, (e.clientX - drag.x) / 120));
+  tiltTarget.y = Math.max(-1, Math.min(1, (e.clientY - drag.y) / 120));
+});
+cv.addEventListener("pointerup", () => { drag = null; tiltTarget.set(0, 0); });
+
+backEl.addEventListener("click", () => {
+  if (window.parent !== window) window.parent.postMessage("rtsx-close", "*");
+  else location.href = "../index.html";
+});
+document.getElementById("again").addEventListener("click", resetLevel);
+
+/* ---------- 物理 ---------- */
+function step(dt) {
+  if (state !== "play") {
+    if (state === "fall") {
+      drop += dt; failTimer += dt;
+      ball.position.y = Math.max(-1.4, ball.position.y - 2.2 * dt);
+      if (failTimer > 0.8) showFail();
+    }
+    return;
+  }
+  // 键盘倾斜
+  let kx = 0, kz = 0;
+  if (keys["a"] || keys["arrowleft"]) kx -= 1;
+  if (keys["d"] || keys["arrowright"]) kx += 1;
+  if (keys["w"] || keys["arrowup"]) kz -= 1;
+  if (keys["s"] || keys["arrowdown"]) kz += 1;
+  if (kx || kz) { tiltTarget.set(kx, kz); }
+
+  tilt.lerp(tiltTarget, Math.min(1, dt * 5));
+
+  const g = 7.5;
+  const ax = tilt.x * g;
+  const az = tilt.y * g;
+  ballVel.x += ax * dt;
+  ballVel.y += az * dt;
+  // 摩擦
+  ballVel.multiplyScalar(Math.max(0, 1 - 1.4 * dt));
+  ballVel.clampLength(0, 6);
+
+  ballPos.x += ballVel.x * dt;
+  ballPos.y += ballVel.y * dt;
+
+  // 边界
+  const lim = SIZE / 2 - BALL_R;
+  if (ballPos.x < -lim) { ballPos.x = -lim; ballVel.x = Math.abs(ballVel.x) * 0.6; }
+  if (ballPos.x > lim) { ballPos.x = lim; ballVel.x = -Math.abs(ballVel.x) * 0.6; }
+  if (ballPos.y < -lim) { ballPos.y = -lim; ballVel.y = Math.abs(ballVel.y) * 0.6; }
+  if (ballPos.y > lim) { ballPos.y = lim; ballVel.y = -Math.abs(ballVel.y) * 0.6; }
+
+  // 坑洞
+  for (const p of pits) {
+    if (Math.hypot(ballPos.x - p.x, ballPos.y - p.z) < PIT_R + 0.04) {
+      state = "fall"; drop = 0;
+      break;
+    }
+  }
+  if (state === "fall") return;
+
+  // 终点
+  if (target && Math.hypot(ballPos.x - target.position.x, ballPos.y - target.position.z) < 0.5) {
+    state = "win";
+    setTimeout(nextLevel, 500);
+  }
+
+  ball.position.set(ballPos.x, BALL_R, ballPos.y);
+}
+
+/* ---------- 主循环 ---------- */
+function resize() {
+  const w = cv.clientWidth, h = cv.clientHeight;
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+window.addEventListener("resize", resize);
+resize();
+
+buildLevel(0);
+let last = performance.now();
+function frameLoop(now) {
+  requestAnimationFrame(frameLoop);
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  step(dt);
+  if (state === "fall") ball.position.set(ballPos.x, BALL_R - drop, ballPos.y);
+  // 终点脉冲
+  if (target) target.material.emissiveIntensity = 0.7 + Math.sin(now * 0.005) * 0.25;
+  renderer.render(scene, camera);
+}
+requestAnimationFrame(frameLoop);
+
+window.__ok = true;
+window.__S = () => ({ state, level: level + 1, ball: ballPos.toArray() });
+</script>
+</body>
+</html>

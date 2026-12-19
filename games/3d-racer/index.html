@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script src="../../assets/ui/boot-veil.js"></script>
+
+<meta charset="utf-8">
+<link rel="icon" type="image/png" href="../../icon.png">
+<link rel="apple-touch-icon" href="../../icon.png">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>3D 环形赛车 · RTSX</title>
+<style>
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  html,body{margin:0;height:100%;overflow:hidden;background:#101316;color:#F6F1E8;
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;}
+  #c{position:fixed;inset:0;width:100%;height:100%;display:block;background:#101316;}
+  #hud{position:fixed;top:0;left:0;right:0;padding:calc(12px + env(safe-area-inset-top)) 14px 0;pointer-events:none;z-index:5;}
+  .top{display:flex;align-items:center;justify-content:space-between;gap:10px;}
+  .back{pointer-events:auto;color:rgba(246,241,232,.55);font-size:12px;text-decoration:none;
+    border:1px solid #2F2A24;border-radius:8px;padding:5px 10px;background:rgba(23,21,19,.6);}
+  .score{font-family:Georgia,"Songti SC",serif;font-size:12px;color:#6fb7e6;letter-spacing:.08em;text-align:right;}
+  .score b{font-size:22px;font-weight:600;display:inline-block;vertical-align:-4px;}
+  #tip{position:fixed;left:0;right:0;bottom:calc(16px + env(safe-area-inset-bottom));text-align:center;
+    font-size:12px;color:rgba(246,241,232,.44);pointer-events:none;z-index:5;}
+  .touch{position:fixed;bottom:calc(24px + env(safe-area-inset-bottom));z-index:6;display:flex;gap:12px;}
+  #left{left:18px;} #right{left:104px;}
+  #gas{right:18px;}
+  .tbtn{width:72px;height:72px;border-radius:50%;border:1px solid rgba(255,255,255,.3);
+    background:rgba(111,183,230,.25);color:#fff;font:700 16px system-ui,sans-serif;pointer-events:auto;}
+  .tbtn:active{background:rgba(111,183,230,.5);}
+  #gas{background:rgba(96,196,120,.3);} #gas:active{background:rgba(96,196,120,.55);}
+  #over{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(86vw,340px);
+    background:rgba(26,30,34,.95);border:1px solid #33414A;border-radius:16px;padding:22px 20px 18px;text-align:center;z-index:9;}
+  #over h2{margin:0 0 8px;font-family:Georgia,"Songti SC",serif;font-size:21px;font-weight:600;}
+  #over p{margin:0 0 16px;font-size:12.5px;line-height:1.7;color:rgba(246,241,232,.62);}
+  #over button{border:0;border-radius:10px;padding:10px 22px;background:#6fb7e6;color:#12222E;
+    font:600 13px system-ui,-apple-system,sans-serif;cursor:pointer;}
+  .hide{display:none;}
+</style>
+</head>
+<body>
+<div id="rtsx-boot" aria-hidden="true"><div class="rtsx-spin"></div><b id="rtsx-boot-t">载入中…</b></div>
+<style>
+#rtsx-boot{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px;background:#0b0b0c;color:#8C8679;font:12.5px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif;letter-spacing:.08em;opacity:0;animation:rtsxveil .2s .6s ease forwards;pointer-events:none}
+#rtsx-boot b{font-weight:400}
+#rtsx-boot .rtsx-spin{width:22px;height:22px;border-radius:50%;border:2px solid rgba(111,183,230,.22);border-top-color:#6fb7e6;animation:rtsxspin .9s linear infinite}
+@keyframes rtsxspin{to{transform:rotate(360deg)}}
+@keyframes rtsxveil{to{opacity:1}}
+</style>
+
+<canvas id="c"></canvas>
+<div id="hud"><div class="top"><a class="back" href="javascript:void(0)" id="back">← 返回大厅</a><div class="score"><b id="laps">0</b> / 3 圈 · <span id="time">0.0</span>s</div></div></div>
+<div id="tip">方向键 / A D 变道 · 上 / W 油门 · 下 / S 刹车 · 躲开路障</div>
+<div class="touch">
+  <button class="tbtn" id="left" type="button">←</button>
+  <button class="tbtn" id="right" type="button">→</button>
+</div>
+<div class="touch"><button class="tbtn" id="gas" type="button">油</button></div>
+<div id="over" class="hide"><h2 id="ovTitle">冲线！</h2><p id="ovTxt"></p><button id="again" type="button">再来一局</button></div>
+
+<script type="module">
+import * as THREE from "../../assets/lib/three.module.js";
+
+const cv = document.getElementById("c");
+const lapsEl = document.getElementById("laps");
+const timeEl = document.getElementById("time");
+const overEl = document.getElementById("over");
+const ovTitle = document.getElementById("ovTitle");
+const ovTxt = document.getElementById("ovTxt");
+const backEl = document.getElementById("back");
+
+/* ---------- 渲染器 / 场景 ---------- */
+const renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true, alpha: false });
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x9fb6c9);
+scene.fog = new THREE.Fog(0x9fb6c9, 30, 70);
+
+const camera = new THREE.PerspectiveCamera(58, 1, 0.1, 120);
+
+scene.add(new THREE.HemisphereLight(0xdfeef7, 0x3a4a2a, 0.9));
+const sun = new THREE.DirectionalLight(0xfff2dc, 2.3);
+sun.position.set(10, 16, 8);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+sun.shadow.camera.left = -22; sun.shadow.camera.right = 22;
+sun.shadow.camera.top = 22; sun.shadow.camera.bottom = -22;
+sun.shadow.camera.near = 1; sun.shadow.camera.far = 44;
+sun.shadow.bias = -0.0004;
+scene.add(sun);
+
+/* ---------- 赛道（圆环） ---------- */
+const R_IN = 12, R_OUT = 16, R_MID = 14;
+const track = new THREE.Mesh(
+  new THREE.RingGeometry(R_IN, R_OUT, 72),
+  new THREE.MeshStandardMaterial({ color: 0x4a4d52, roughness: 0.9 })
+);
+track.rotation.x = -Math.PI / 2;
+track.receiveShadow = true;
+scene.add(track);
+
+const grass = new THREE.Mesh(
+  new THREE.CircleGeometry(34, 64),
+  new THREE.MeshStandardMaterial({ color: 0x5d7d43, roughness: 1 })
+);
+grass.rotation.x = -Math.PI / 2;
+grass.position.y = -0.05;
+grass.receiveShadow = true;
+scene.add(grass);
+
+// 赛道中线虚线
+for (let i = 0; i < 24; i++) {
+  const a = (i / 24) * Math.PI * 2;
+  const dash = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.02, 1.1),
+    new THREE.MeshStandardMaterial({ color: 0xe8e4d8, roughness: 0.8 }));
+  dash.position.set(Math.cos(a) * R_MID, 0.02, Math.sin(a) * R_MID);
+  dash.rotation.y = -a;
+  scene.add(dash);
+}
+
+/* ---------- 路障 ---------- */
+const obstacles = [];
+const obsMat = new THREE.MeshStandardMaterial({ color: 0xc2543a, roughness: 0.6 });
+const OBSTACLES = 14;
+for (let i = 0; i < OBSTACLES; i++) {
+  const a = (i / OBSTACLES) * Math.PI * 2 + 0.2;
+  const r = R_IN + 0.9 + Math.random() * (R_OUT - R_IN - 1.8);
+  const box = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.9, 1.1), obsMat);
+  box.position.set(Math.cos(a) * r, 0.45, Math.sin(a) * r);
+  box.castShadow = true; box.receiveShadow = true;
+  scene.add(box);
+  obstacles.push({ a, r, mesh: box });
+}
+
+/* ---------- 车 ---------- */
+const car = new THREE.Group();
+const body = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.45, 1.9),
+  new THREE.MeshStandardMaterial({ color: 0xe2603f, roughness: 0.35, metalness: 0.2 }));
+body.position.y = 0.35; body.castShadow = true;
+const cabin = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.35, 0.9),
+  new THREE.MeshStandardMaterial({ color: 0x2b3a4a, roughness: 0.2, metalness: 0.3 }));
+cabin.position.set(0, 0.7, -0.1); cabin.castShadow = true;
+car.add(body, cabin);
+scene.add(car);
+
+/* ---------- 状态 ---------- */
+let theta = 0, radial = R_MID;
+let speed = 0;
+let laps = 0, timer = 0;
+let state = "play";
+let hitCooldown = 0;
+let prevA = 0;
+const MAX_SPEED = 13, RAD_LIM = 0.5;
+
+const keys = {};
+document.addEventListener("keydown", e => {
+  keys[e.key.toLowerCase()] = true;
+  if (e.key.indexOf("arrow") === 0) e.preventDefault();
+});
+document.addEventListener("keyup", e => { keys[e.key.toLowerCase()] = false; });
+
+const touch = { left: false, right: false, gas: false };
+function bindBtn(id, prop) {
+  const el = document.getElementById(id);
+  el.addEventListener("pointerdown", e => { touch[prop] = true; e.preventDefault(); });
+  el.addEventListener("pointerup", () => { touch[prop] = false; });
+  el.addEventListener("pointercancel", () => { touch[prop] = false; });
+  el.addEventListener("pointerleave", () => { touch[prop] = false; });
+}
+bindBtn("left", "left"); bindBtn("right", "right"); bindBtn("gas", "gas");
+
+backEl.addEventListener("click", () => {
+  if (window.parent !== window) window.parent.postMessage("rtsx-close", "*");
+  else location.href = "../index.html";
+});
+document.getElementById("again").addEventListener("click", resetGame);
+
+function resetGame() {
+  theta = 0; radial = R_MID; speed = 0; laps = 0; timer = 0;
+  state = "play"; hitCooldown = 0; prevA = 0;
+  overEl.classList.add("hide");
+  lapsEl.textContent = "0"; timeEl.textContent = "0.0";
+}
+
+function finish() {
+  state = "done";
+  ovTitle.textContent = "冲线！";
+  ovTxt.textContent = "3 圈用时 " + timer.toFixed(1) + " 秒。";
+  overEl.classList.remove("hide");
+}
+
+function step(dt) {
+  if (state !== "play") return;
+  timer += dt;
+  hitCooldown = Math.max(0, hitCooldown - dt);
+
+  const gas = keys["w"] || keys["arrowup"] || touch.gas;
+  const brake = keys["s"] || keys["arrowdown"];
+  const left = keys["a"] || keys["arrowleft"] || touch.left;
+  const right = keys["d"] || keys["arrowright"] || touch.right;
+
+  if (gas) speed += 9 * dt;
+  else speed -= 3.2 * dt;
+  if (brake) speed -= 11 * dt;
+  speed = Math.max(0, Math.min(MAX_SPEED, speed));
+
+  const steer = 2.6 * dt * (speed / MAX_SPEED + 0.3);
+  if (left) radial -= steer;
+  if (right) radial += steer;
+  // 出赛道减速
+  if (radial < R_IN + 0.35 || radial > R_OUT - 0.35) speed *= 1 - 1.6 * dt;
+  radial = Math.max(R_IN + 0.3, Math.min(R_OUT - 0.3, radial));
+
+  const dTheta = (speed / radial) * dt;
+  theta += dTheta;
+
+  // 计圈：归一角度从接近 2π 跨回接近 0
+  const a = theta % (Math.PI * 2);
+  if (prevA > Math.PI * 1.6 && a < 0.6) {
+    laps++;
+    lapsEl.textContent = String(laps);
+    if (laps >= 3) { finish(); }
+  }
+  prevA = a;
+
+  // 碰撞路障
+  const carX = Math.cos(theta) * radial, carZ = Math.sin(theta) * radial;
+  for (const o of obstacles) {
+    const ox = Math.cos(o.a) * o.r, oz = Math.sin(o.a) * o.r;
+    if (Math.hypot(carX - ox, carZ - oz) < 1.0 && hitCooldown <= 0) {
+      speed *= 0.35;
+      hitCooldown = 0.8;
+      break;
+    }
+  }
+
+  // 车体姿态
+  car.position.set(carX, 0, carZ);
+  car.rotation.y = -theta + Math.PI / 2;
+}
+
+function updateCamera(dt) {
+  const cx = car.position.x, cz = car.position.z;
+  const back = 3.4, up = 2.1;
+  const bx = cx - Math.cos(theta) * back, bz = cz - Math.sin(theta) * back;
+  camera.position.x += (bx - camera.position.x) * Math.min(1, dt * 5);
+  camera.position.y += (up - camera.position.y) * Math.min(1, dt * 5);
+  camera.position.z += (bz - camera.position.z) * Math.min(1, dt * 5);
+  camera.lookAt(cx, 0.6, cz);
+}
+
+function resize() {
+  const w = cv.clientWidth, h = cv.clientHeight;
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+window.addEventListener("resize", resize);
+resize();
+resetGame();
+
+let last = performance.now();
+function frameLoop(now) {
+  requestAnimationFrame(frameLoop);
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  step(dt);
+  updateCamera(dt);
+  timeEl.textContent = timer.toFixed(1);
+  renderer.render(scene, camera);
+}
+requestAnimationFrame(frameLoop);
+
+window.__ok = true;
+window.__S = () => ({ state, laps, speed, timer });
+</script>
+</body>
+</html>
