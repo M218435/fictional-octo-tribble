@@ -172,6 +172,17 @@
   .btn:hover{background:#C4603F;transform:translateY(-1px);}
   .btn:active{transform:none;}
 
+  .diff-row{display:flex;gap:8px;justify-content:center;margin:0 0 16px;}
+  .diff-btn{
+    height:32px;padding:0 15px;border:1px solid rgba(244,237,227,.18);border-radius:9px;
+    background:rgba(26,22,19,.7);color:#C9BFB0;font:inherit;font-size:12.5px;letter-spacing:.04em;cursor:pointer;
+    transition:background .15s ease,border-color .15s ease,color .15s ease;
+  }
+  .diff-btn:hover{border-color:rgba(244,237,227,.34);color:#F4EDE3;}
+  .diff-btn.on{background:#D97757;border-color:#D97757;color:#fff;font-weight:600;}
+  .diff-btn.narrow.on{background:#8C3A2E;border-color:#8C3A2E;}
+  .diff-desc{margin:0 0 16px;font-size:12px;line-height:1.7;color:var(--dim2);}
+
   /* ---------------- 外挂面板 ---------------- */
   .cheat{
     position:fixed;left:calc(12px + env(safe-area-inset-left));top:calc(50px + env(safe-area-inset-top));
@@ -311,8 +322,14 @@
   <div class="panel">
     <div class="tag">第一人称 · 追逐</div>
     <h2 id="ovTitle">67 迷宫追逐战</h2>
-    <p id="ovText">真 3D 的立体迷宫。捡齐 7 个 67 方块，出口的门才会亮；三个影子一直在寻路追你，被贴上就出局。地上散着道具：加速、冻结、缓速、护盾，捡到立刻生效。</p>
+    <p id="ovText">真 3D 的立体迷宫。捡齐所有 67 方块，出口的门才会亮；影子一直在寻路追你，被贴上就出局。地上散着道具：加速、冻结、缓速、护盾，捡到立刻生效。</p>
     <div class="keys" id="ovKeys">电脑：点击画面锁定鼠标，移动鼠标上下左右转视角<br>WASD 走动，Shift 冲刺，X 挥锤砸墙（一堵墙 5 下），ESC 松鼠标＝暂停<br>手机：右半屏滑动转视角，左下角摇杆移动，右下圆钮挥锤</div>
+    <div class="diff-row" id="diffRow">
+      <button class="diff-btn" type="button" data-diff="easy">宽松</button>
+      <button class="diff-btn on" type="button" data-diff="normal">标准</button>
+      <button class="diff-btn narrow" type="button" data-diff="narrow">狭窄</button>
+    </div>
+    <p class="diff-desc" id="diffDesc">常规走廊宽度，追兵数量和速度都适中。</p>
     <button class="btn" id="ovBtn" type="button">进入迷宫</button>
   </div>
 </div>
@@ -644,15 +661,27 @@
   }
 
   /* ---------------- 迷宫 ---------------- */
-  var MW = 101, MH = 51, map = [];
-  /* 通道加宽：先在 51×27 的底图上凿迷宫，再把每格放大成 2×2。
-     结果就是"走廊两格宽、墙也两格厚"，走起来明显宽敞，并且所有
-     碰撞/寻路仍然按格子算，不用改任何运动代码。 */
-  var EXP = 5;                  // 每格放大成 5×5 → 走廊 5 格宽
-  var BW = 21, BH = 11;         // 底图再缩一圈：整张图变小，过道继续变宽
-  var MW = BW * EXP, MH = BH * EXP, map = [];
-  var START = { x: EXP, y: EXP };
-  var BORDER = EXP;
+  /* 难度档位：exp 为每格放大倍数，越大走廊越宽；hunters 追兵数量；hSpeed 追兵速度；
+     cubeDiv 决定 67 方块密度（除数越小方块越多）。狭窄档 exp=1，通道只有一格宽。 */
+  var DIFFS = {
+    easy:   { label: "宽松", exp: 5, bw: 21, bh: 11, hunters: 4, hSpeed: 1.12, cubeDiv: 55, desc: "走廊宽敞，追兵少而慢，适合先走熟路线。" },
+    normal: { label: "标准", exp: 3, bw: 25, bh: 13, hunters: 5, hSpeed: 1.32, cubeDiv: 60, desc: "常规走廊宽度，追兵数量和速度都适中。" },
+    narrow: { label: "狭窄", exp: 1, bw: 25, bh: 13, hunters: 7, hSpeed: 1.52, cubeDiv: 45, desc: "最难：通道只有一格宽，拐角极易被堵，追兵又多又快，几乎没有退路。" }
+  };
+  var diffKey = "normal";
+  var DIFF = DIFFS.normal;
+  var EXP = 1, BW = 21, BH = 11, MW = 21, MH = 11, map = [];
+  var START = { x: 1, y: 1 };
+  var BORDER = 1;
+
+  function applyDiff(key){
+    DIFF = DIFFS[key] || DIFFS.normal;
+    diffKey = key;
+    EXP = DIFF.exp; BW = DIFF.bw; BH = DIFF.bh;
+    MW = BW * EXP; MH = BH * EXP;
+    START = { x: EXP, y: EXP };
+    BORDER = EXP;
+  }
   function genMaze(){
     var base = [];
     for (var by = 0; by < BH; by++) {
@@ -862,7 +891,28 @@
   var ovTitle = document.getElementById("ovTitle");
   var ovText = document.getElementById("ovText");
   var ovBtn = document.getElementById("ovBtn");
+  var diffRow = document.getElementById("diffRow");
+  var diffDesc = document.getElementById("diffDesc");
   var lockHint = document.getElementById("lockhint");
+
+  function paintDiff(){
+    var d = DIFFS[diffKey];
+    if (diffDesc) diffDesc.textContent = d.desc;
+    var btns = diffRow ? diffRow.querySelectorAll(".diff-btn") : [];
+    for (var i = 0; i < btns.length; i++) {
+      btns[i].classList.toggle("on", btns[i].getAttribute("data-diff") === diffKey);
+    }
+  }
+  if (diffRow) {
+    diffRow.addEventListener("click", function(e){
+      var b = e.target.closest ? e.target.closest(".diff-btn") : null;
+      if (!b) return;
+      diffKey = b.getAttribute("data-diff");
+      paintDiff();
+      SFX.click();
+    });
+  }
+  paintDiff();
 
   function openCells(){
     var list = [];
@@ -873,6 +923,7 @@
   }
 
   function setup(){
+    applyDiff(diffKey);
     genMaze();
     buildLevel();
     px = START.x + 0.5; py = START.y + 0.5; yaw = 0; pitch = 0;
@@ -910,7 +961,7 @@
     var pool = opens.filter(function(c){
       return dist[c.y * MW + c.x] >= 5 && !(c.x === exitCell.x && c.y === exitCell.y);
     });
-    var cubeCount = Math.max(8, Math.min(34, Math.round(opens.length / 60)));
+    var cubeCount = Math.max(8, Math.min(34, Math.round(opens.length / DIFF.cubeDiv)));
     for (var n = 0; n < cubeCount && pool.length; n++) {
       var pick = Math.floor(Math.random() * pool.length);
       cubes.push({ x: pool[pick].x + 0.5, y: pool[pick].y + 0.5, got: false, spin: Math.random() * 6.28 });
@@ -920,11 +971,11 @@
     hunters = [];
     var farPool = opens.filter(function(c){ return dist[c.y * MW + c.x] >= 8; });
     if (!farPool.length) farPool = opens.slice();
-    for (var h = 0; h < 6 && farPool.length; h++) {
+    for (var h = 0; h < DIFF.hunters && farPool.length; h++) {
       var hp = Math.floor(Math.random() * farPool.length);
       var cell = farPool[hp];
       farPool.splice(hp, 1);
-      hunters.push({ x: cell.x + 0.5, y: cell.y + 0.5, speed: 1.32 });
+      hunters.push({ x: cell.x + 0.5, y: cell.y + 0.5, speed: DIFF.hSpeed });
     }
 
     // 道具撒在离出生点有点距离的空地上，别一睁眼就踩到
